@@ -11,12 +11,18 @@ Environment=NODE_ENV=production
 Environment=PORT=8787
 Environment=HOST=127.0.0.1
 Environment=STATIC_DIR=dist
+Environment=DATA_DIR=/home/gee/stuglandet-data
+Environment=PUBLIC_URL=https://cabins.geeb.us
+Environment=HUB_URL=http://127.0.0.1:8790
+# optional geeb.us accounts: GEEB_SESSION_SECRET and GEEB_EVENT_KEY (same file as the hub); without it the game runs account-free
+EnvironmentFile=-/home/gee/geeb.env
 ExecStart=/usr/bin/node dist-server/main.mjs
 Restart=on-failure
 RestartSec=2
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=read-only
+ReadWritePaths=/home/gee/stuglandet-data
 PrivateTmp=true
 
 [Install]

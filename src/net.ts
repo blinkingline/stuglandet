@@ -1,9 +1,9 @@
 import type { C2S, S2C } from './protocol';
 
-export type NetStatus = 'connecting' | 'open' | 'down' | 'unreachable';
+export type NetStatus = 'connecting' | 'open' | 'down' | 'unreachable' | 'replaced';
 
 const tokenKey = (room: string) => `cabin-token-${room}`;
-const getToken = (room: string) => { try { return localStorage.getItem(tokenKey(room)) ?? undefined; } catch { return undefined; } };
+export const getToken = (room: string) => { try { return localStorage.getItem(tokenKey(room)) ?? undefined; } catch { return undefined; } };
 export const saveToken = (room: string, t: string) => { try { localStorage.setItem(tokenKey(room), t); } catch { /* private mode */ } };
 
 /** WebSocket wrapper that reconnects with backoff and re-joins its seat using a stored token. */
@@ -33,9 +33,12 @@ export class Net {
       this.on.status('open');
     };
     ws.onmessage = (e) => { try { this.on.msg(JSON.parse(e.data) as S2C); } catch { /* ignore junk */ } };
-    ws.onclose = () => { if (this.ws === ws) this.fail(); };
+    ws.onclose = (e) => { if (this.ws !== ws) return; if (e.code === 4000) { this.closed = true; this.on.status('replaced'); } else this.fail(); }; // 4000: this seat was taken over by another device
     ws.onerror = () => { /* onclose follows */ };
   }
+
+  /** Take the seat back after another device replaced this one. */
+  reconnect() { clearTimeout(this.timer); this.closed = false; this.tries = 0; this.connect(); }
 
   private fail() {
     if (this.closed) return;

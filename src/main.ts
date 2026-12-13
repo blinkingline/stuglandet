@@ -3,8 +3,9 @@ import {
   geometry, legalTargets, newGame, onBoard, score,
 } from './engine';
 import { aiAction } from './ai';
-import { Net, NetStatus, saveToken } from './net';
-import type { S2C } from './protocol';
+import { Net, NetStatus, getToken, saveToken } from './net';
+import { EXPIRE_MS, Meta, S2C } from './protocol';
+import { NextInfo, fetchNext, parseRoomHash, seatLink, signInUrl } from '../vendor/geebkit/client';
 import { C, PLAYER_COLORS, Pose, cabinSprite, svgDefs, tileArt } from './art';
 import { tileById } from './tiles';
 
@@ -37,7 +38,15 @@ let net: Net | null = null;
 let roomId = '';
 let netStatus: NetStatus = 'connecting';
 let presence: [boolean, boolean] = [true, true];
+let joined: [boolean, boolean] = [true, true];
+let meta: Meta | null = null;
 let everBoth = false;
+// geeb.us account (optional): set when the server recognises the shared sign-in cookie
+const HUB = ((import.meta as unknown as { env?: Record<string, string> }).env?.VITE_HUB_URL ?? '').replace(/\/$/, '');
+let account: { name: string } | null = null;
+let nextGame: NextInfo | null = null;
+let nextTimer = 0;
+const escHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 let rematchAsked = false, oppRematch = false;
 
 const POSES: Pose[] = ['upright', 'long', 'short', 'roof'];
@@ -51,7 +60,7 @@ const HELP: Record<Outcome, string> = {
 
 const who = (p: Player) => (p === mySeat ? 'You' : mode === 'ai' ? 'Computer' : 'Your friend');
 const whoPoss = (p: Player) => (p === mySeat ? 'Your' : mode === 'ai' ? "Computer's" : "Your friend's");
-const canAct = () => mode === 'ai' || (mode === 'online' && netStatus === 'open' && presence[0] && presence[1]);
+const canAct = () => mode === 'ai' || (mode === 'online' && netStatus === 'open' && joined[0] && joined[1] && !meta?.cancelled);
 const myTurn = () => ready && state.current === mySeat && state.phase !== 'over' && canAct() && !animating && inflight === 0 && !awaiting;
 
 // ---------- toast ----------
@@ -296,23 +305,51 @@ function renderActions() {
   on('b-cancel', () => { moveFrom = null; renderAll(); });
 }
 
-// ---------- banner (invite link / connection status) ----------
+// ---------- banner (invite link / connection status / account) ----------
 const inviteLink = () => `${location.origin}${location.pathname}#/g/${roomId}`;
+const deviceLink = () => { const t = getToken(roomId); return t ? seatLink(location.origin + location.pathname, roomId, t) : ''; };
+function refreshNext() {
+  if (!account || !HUB) { nextGame = null; return; }
+  clearTimeout(nextTimer);
+  nextTimer = window.setTimeout(async () => { const n = await fetchNext(HUB, 'cabins', roomId); if (n) { nextGame = n; renderBanner(); } }, 700); // the hub hears about the move from the game server a moment after the client does
+}
 function renderBanner() {
   const el = $<HTMLElement>('banner');
   if (mode !== 'online') { el.hidden = true; return; }
+  const friend = (1 - mySeat) as Player;
   let html = '';
   if (netStatus === 'unreachable') html = "Can't reach the game server. Online play needs the hosted version of this game.";
+  else if (meta?.cancelled) html = 'This game was cancelled: no move was made for 7 days.';
+  else if (netStatus === 'replaced') html = `You're now playing this game on another device. <button class="btn small" id="b-takeback">Play here instead</button>`;
   else if (netStatus !== 'open') html = ready ? 'Connection lost. Reconnecting…' : 'Connecting…';
-  else if (ready && !presence[1 - mySeat]) {
-    const fresh = mySeat === 0 && !everBoth && state.phase === 'setup' && Object.values(state.owner).every((o) => o === null);
-    html = fresh
+  else if (ready && !joined[friend]) {
+    html = mySeat === 0
       ? `<div class="invite"><b>Send this link to a friend to start:</b><input id="invite-url" readonly value="${inviteLink()}" />
-         <button class="btn small" id="b-copy">Copy</button>${typeof navigator.share === 'function' ? '<button class="btn small alt" id="b-share">Share</button>' : ''}</div>`
-      : mySeat === 0 ? 'Your friend disconnected. Waiting for them to come back…' : 'The host disconnected. Waiting for them to come back…';
+         <button class="btn small" id="b-copy">Copy</button>${typeof navigator.share === 'function' ? '<button class="btn small alt" id="b-share">Share</button>' : ''}
+         <div class="fine">Games are saved on the server, so you can take your turns at different times: just come back to this link. If nobody moves for 7 days the game is cancelled.</div></div>`
+      : 'Waiting for the host…';
+  } else if (ready && mode === 'online' && state.phase !== 'over') {
+    const ex = meta ? `Cancels ${new Date(meta.lastMove + EXPIRE_MS).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} if nobody moves.` : '';
+    html = `<span class="fine">${presence[friend] ? '' : 'Your friend is offline: they will see your move when they come back. '}Play at your own pace: this game is saved. ${ex}</span>`;
+  }
+  if (html && netStatus === 'open' && ready) {
+    if (account) {
+      if (nextGame?.next) html += ` <a class="btn small" id="b-next" href="${escHtml(nextGame.next.url)}">Next game (${nextGame.count}) →</a>`;
+      html += ` <span class="fine">Signed in as ${escHtml(account.name)}</span>`;
+    } else {
+      if (HUB) html += ` <a class="btn small" id="b-signin" href="${escHtml(signInUrl(HUB, location.href))}">Sign in</a>`;
+      if (deviceLink()) html += ` <button class="btn small alt" id="b-device">📱 Other device</button>`;
+    }
   }
   el.hidden = !html;
   el.innerHTML = html;
+  const tb = document.getElementById('b-takeback'); if (tb) tb.onclick = () => net?.reconnect();
+  const dv = document.getElementById('b-device');
+  if (dv) dv.onclick = async () => {
+    const url = deviceLink();
+    if (typeof navigator.share === 'function') { try { await navigator.share({ title: 'Cabin Country: my seat', text: 'Private link to continue my game on another device. Do not share with your opponent.', url }); } catch { /* cancelled */ } return; }
+    try { await navigator.clipboard.writeText(url); toast('Private seat link copied: open it on your other device'); } catch { prompt('Private link: open it on your other device (do not share it with your opponent)', url); }
+  };
   const copy = document.getElementById('b-copy');
   if (copy) copy.onclick = async () => {
     try { await navigator.clipboard.writeText(inviteLink()); toast('Link copied'); }
@@ -454,6 +491,7 @@ function showMenu(note = '') {
     ${note ? `<div class="note">${note}</div>` : ''}
     <div class="stack"><button class="btn" id="m-ai">🤖 Play the computer</button>
     <button class="btn alt" id="m-friend">🔗 Invite a friend</button></div>
+    ${HUB ? `<p class="fine"><a href="${escHtml(HUB)}">All your games and whose turn it is →</a></p>` : ''}
     <details><summary>How to play</summary><ul>
       <li>Each player first builds a cabin in the city.</li>
       <li>On your turn, throw 3 cabins like dice (up to 3 throws, rerolling all).</li>
@@ -481,7 +519,7 @@ function startAi() {
 
 function startOnline(room: string) {
   gen++; net?.close();
-  mode = 'online'; roomId = room; ready = false; everBoth = false; netStatus = 'connecting'; presence = [false, false];
+  mode = 'online'; roomId = room; ready = false; everBoth = false; netStatus = 'connecting'; presence = [false, false]; joined = [false, false]; meta = null; account = null; nextGame = null;
   resetGame(newGame());
   $<HTMLElement>('menu').hidden = true;
   renderAll();
@@ -496,23 +534,25 @@ function startOnline(room: string) {
 function onNetMessage(m: S2C) {
   switch (m.t) {
     case 'welcome':
-      mySeat = m.seat; saveToken(roomId, m.token); presence = m.present;
-      if (presence[0] && presence[1]) everBoth = true;
-      resetGame(m.state); ready = true; renderAll();
+      mySeat = m.seat; saveToken(roomId, m.token); presence = m.present; joined = m.joined; meta = m.meta; account = m.account;
+      if (joined[0] && joined[1]) everBoth = true;
+      resetGame(m.state); ready = true; renderAll(); refreshNext();
       if (state.phase === 'setup' && state.current === mySeat && canAct()) toast('You build first');
       afterSettle(null);
       break;
     case 'presence':
-      presence = m.present; if (presence[0] && presence[1]) everBoth = true;
+      { const was = everBoth; presence = m.present; joined = m.joined; if (joined[0] && joined[1]) everBoth = true;
       if (ready) renderAll();
-      if (ready && canAct() && state.phase === 'setup' && state.current === mySeat) toast('Friend joined. You build first');
+      if (ready && !was && everBoth && canAct() && state.phase === 'setup' && state.current === mySeat) toast('Friend joined. You build first'); }
       break;
     case 'update':
-      awaiting = false; clearTimeout(awaitTimer);
+      awaiting = false; clearTimeout(awaitTimer); meta = m.meta;
       if (ready) void present(m.state, m.action);
+      refreshNext();
       break;
+    case 'cancelled': meta = m.meta; renderAll(); break;
     case 'reset':
-      resetGame(m.state); ready = true; renderAll();
+      meta = m.meta; resetGame(m.state); ready = true; renderAll();
       toast(state.current === mySeat ? 'Rematch: you build first' : 'Rematch started');
       break;
     case 'rematch': oppRematch = true; renderOver(); break;
@@ -525,8 +565,11 @@ $('b-score').onclick = openScore;
 $('b-menu').onclick = () => { if (mode === 'menu') return; if (confirm('Leave this game?')) leave(); };
 
 // ---------- boot ----------
-const hash = location.hash.match(/^#\/g\/([a-z0-9]{8,24})$/);
-if (hash) startOnline(hash[1]);
+const hash = parseRoomHash(location.hash);
+if (hash) {
+  if (hash.token) { saveToken(hash.room, hash.token); history.replaceState(null, '', `${location.pathname}${location.search}#/g/${hash.room}`); } // a seat-transfer link: keep the seat, drop the secret from the address bar
+  startOnline(hash.room);
+}
 else { renderAll(); showMenu(); }
 
 const dbg = window as unknown as { __game: () => GameState; __mode: () => string };

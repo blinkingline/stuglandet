@@ -1,18 +1,23 @@
-// Authoritative game server: one in-memory room per invite link. Serves the built client too.
+// Authoritative game server: one persisted room per invite link (games continue while a player is offline). Serves the built client too.
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { randomBytes, randomInt } from 'node:crypto';
 import { WebSocket, WebSocketServer } from 'ws';
 import { Action, GameState, Player, RuleError, apply, newGame, Rng } from '../src/engine';
-import { C2S, ROOM_RE, S2C } from '../src/protocol';
+import { C2S, EXPIRE_MS, Meta, ROOM_RE, S2C } from '../src/protocol';
+import { SavedRoom, Store } from './store';
+import type { SessionUser } from '../vendor/geebkit/session';
+import { GeebOpts, accountFor, bindAccount, makeReporter, pickSeat } from '../vendor/geebkit/seats';
 
 const rng: Rng = () => randomInt(0, 2 ** 32) / 2 ** 32;
 
-interface Seat { token: string; ws: WebSocket | null }
+const KEEP_AFTER_END_MS = 7 * 24 * 3600 * 1000; // finished/cancelled games stay viewable this long
+
+interface Seat { token: string; ws: WebSocket | null; user: SessionUser | null }
 interface Room {
   id: string; state: GameState; seats: [Seat | null, Seat | null];
-  rematch: Set<Player>; touched: number;
+  rematch: Set<Player>; created: number; lastMove: number; cancelled: boolean;
 }
 
 const MIME: Record<string, string> = {
@@ -37,11 +42,28 @@ function cleanAction(a: unknown): Action | null {
   }
 }
 
-export interface RunningServer { port: number; close(): Promise<void>; rooms: Map<string, Room> }
+export interface RunningServer { port: number; close(): Promise<void>; rooms: Map<string, Room>; sweepNow(): void }
 
-export function startServer(opts: { port: number; staticDir?: string; host?: string; maxMsgPerSec?: number }): Promise<RunningServer> {
+export function startServer(opts: { geeb?: GeebOpts; port: number; dataDir: string; staticDir?: string; host?: string; maxMsgPerSec?: number; now?: () => number; sweepMs?: number }): Promise<RunningServer> {
+  const now = opts.now ?? Date.now;
+  const store = new Store(opts.dataDir);
   const rooms = new Map<string, Room>();
   const staticDir = opts.staticDir ? path.resolve(opts.staticDir) : null;
+  const geeb = opts.geeb;
+
+  for (const r of store.loadAll()) {
+    rooms.set(r.id, { id: r.id, state: r.state, created: r.created, lastMove: r.lastMove, cancelled: r.cancelled, rematch: new Set(),
+      seats: r.tokens.map((t, i) => (t ? { token: t, ws: null, user: r.users?.[i] ?? null } : null)) as Room['seats'] });
+  }
+  const persist = (r: Room) => {
+    const saved: SavedRoom = { id: r.id, state: r.state, created: r.created, lastMove: r.lastMove, cancelled: r.cancelled,
+      tokens: [r.seats[0]?.token ?? null, r.seats[1]?.token ?? null], users: [r.seats[0]?.user ?? null, r.seats[1]?.user ?? null] };
+    store.save(saved);
+  };
+  const meta = (r: Room): Meta => ({ lastMove: r.lastMove, cancelled: r.cancelled, expiresAt: r.lastMove + EXPIRE_MS });
+  /** Tell the hub where this game stands so signed-in players see it in their game list and turn queue. */
+  const reportTo = makeReporter(geeb, 'cabins', 'Cabin Country');
+  const report = (r: Room) => reportTo({ id: r.id, lastMove: r.lastMove, cancelled: r.cancelled, over: r.state.phase === 'over', seats: r.seats, turns: () => [r.state.current] });
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -66,9 +88,18 @@ export function startServer(opts: { port: number; staticDir?: string; host?: str
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 4096 });
   const send = (ws: WebSocket | null, m: S2C) => { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(m)); };
   const presence = (r: Room): [boolean, boolean] => [0, 1].map((i) => r.seats[i]?.ws?.readyState === WebSocket.OPEN) as [boolean, boolean];
-  const broadcast = (r: Room, m: S2C) => r.seats.forEach((s) => send(s?.ws ?? null, m));
+  const joined = (r: Room): [boolean, boolean] => [!!r.seats[0], !!r.seats[1]];
+  const broadcast = (r: Room, m: S2C | ((seat: Player) => S2C)) => r.seats.forEach((s, i) => send(s?.ws ?? null, typeof m === 'function' ? m(i as Player) : m));
+  const sendPresence = (r: Room) => broadcast(r, { t: 'presence', present: presence(r), joined: joined(r) });
+  /** Cancel a room whose last move is too old. Returns true if it is (now) cancelled. */
+  function checkExpiry(r: Room): boolean {
+    if (r.cancelled) return true;
+    if (r.state.phase !== 'over' && now() - r.lastMove > EXPIRE_MS) { r.cancelled = true; persist(r); report(r); broadcast(r, { t: 'cancelled', meta: meta(r) }); return true; }
+    return false;
+  }
 
-  wss.on('connection', (ws) => {
+  wss.on('connection', (ws, req) => {
+    const acct = accountFor(geeb, req, now());
     let room: Room | null = null;
     let seat: Player | null = null;
     let burst = 0;
@@ -87,31 +118,31 @@ export function startServer(opts: { port: number; staticDir?: string; host?: str
         let r = rooms.get(m.room);
         if (!r) {
           if (rooms.size >= 5000) { send(ws, { t: 'err', msg: 'server busy' }); return; }
-          r = { id: m.room, state: newGame(rng), seats: [null, null], rematch: new Set(), touched: Date.now() };
+          const t = now();
+          r = { id: m.room, state: newGame(rng), seats: [null, null], rematch: new Set(), created: t, lastMove: t, cancelled: false };
           rooms.set(r.id, r);
         }
-        let s: Player | null = null;
-        if (typeof m.token === 'string') {
-          const i = r.seats.findIndex((x) => x && x.token === m.token);
-          if (i >= 0) { s = i as Player; try { r.seats[i]!.ws?.close(4000, 'replaced'); } catch { /* */ } }
-        }
+        checkExpiry(r);
+        let s = pickSeat(r.seats, acct, m.token) as Player | null;
         if (s === null) {
           const free = r.seats.findIndex((x) => x === null);
           if (free < 0) { send(ws, { t: 'full' }); ws.close(); return; }
           s = free as Player;
-          r.seats[s] = { token: randomBytes(16).toString('hex'), ws: null };
+          r.seats[s] = { token: randomBytes(16).toString('hex'), ws: null, user: null };
+          if (s === 1 && !r.cancelled) r.lastMove = now(); // the clock starts when the game starts
         }
-        r.seats[s]!.ws = ws; room = r; seat = s; r.touched = Date.now();
-        send(ws, { t: 'welcome', seat: s, token: r.seats[s]!.token, state: r.state, present: presence(r) });
-        broadcast(r, { t: 'presence', present: presence(r) });
+        bindAccount(r.seats, s, acct); // signing in on a guest seat claims it for your account
+        r.seats[s]!.ws = ws; room = r; seat = s;
+        persist(r); report(r);
+        send(ws, { t: 'welcome', seat: s, token: r.seats[s]!.token, state: r.state, present: presence(r), joined: joined(r), meta: meta(r), account: r.seats[s]!.user ? { name: r.seats[s]!.user!.name } : null });
+        sendPresence(r);
         return;
       }
       if (!room || seat === null) return;
-      room.touched = Date.now();
 
       if (m.t === 'act') {
-        const p = presence(room);
-        if (!p[0] || !p[1]) { send(ws, { t: 'err', msg: 'Waiting for your friend to join.' }); return; }
+        if (checkExpiry(room)) { send(ws, { t: 'err', msg: 'This game was cancelled after 7 days without a move.' }); return; }
+        if (!room.seats[0] || !room.seats[1]) { send(ws, { t: 'err', msg: 'Waiting for your friend to join.' }); return; }
         const action = cleanAction(m.action);
         if (!action) { send(ws, { t: 'err', msg: 'bad action' }); return; }
         try {
@@ -120,14 +151,14 @@ export function startServer(opts: { port: number; staticDir?: string; host?: str
           send(ws, { t: 'err', msg: e instanceof RuleError ? e.message : 'bad action' });
           return;
         }
-        broadcast(room, { t: 'update', action, state: room.state });
+        room.lastMove = now(); persist(room); report(room);
+        const r = room; broadcast(r, { t: 'update', action, state: r.state, meta: meta(r) });
       } else if (m.t === 'rematch') {
-        if (room.state.phase !== 'over') return;
+        if (room.state.phase !== 'over' || room.cancelled) return;
         room.rematch.add(seat);
         if (room.rematch.size === 2) {
-          room.rematch.clear();
-          room.state = newGame(rng);
-          broadcast(room, { t: 'reset', state: room.state });
+          const r = room; r.rematch.clear(); r.state = newGame(rng); r.lastMove = now(); persist(r); report(r);
+          broadcast(r, { t: 'reset', state: r.state, meta: meta(r) });
         } else {
           room.seats.forEach((x, i) => { if (i !== seat) send(x?.ws ?? null, { t: 'rematch', from: seat as Player }); });
         }
@@ -138,30 +169,32 @@ export function startServer(opts: { port: number; staticDir?: string; host?: str
       clearInterval(tick);
       if (room && seat !== null && room.seats[seat]?.ws === ws) {
         room.seats[seat]!.ws = null;
-        broadcast(room, { t: 'presence', present: presence(room) });
+        sendPresence(room);
       }
     });
     ws.on('error', () => ws.terminate());
   });
 
-  // heartbeat + room cleanup
-  const sweep = setInterval(() => {
-    wss.clients.forEach((c) => {
-      const w = c as WebSocket & { alive?: boolean };
-      if (w.alive === false) { w.terminate(); return; }
-      w.alive = false; w.ping();
-    });
-    const cutoff = Date.now() - 6 * 3600 * 1000;
-    for (const [id, r] of rooms) if (r.touched < cutoff && presence(r).every((x) => !x)) rooms.delete(id);
-  }, 25000);
+  // heartbeat, expiry, and clearing out rooms that ended long ago
+  function sweep() {
+    for (const [id, r] of rooms) {
+      checkExpiry(r);
+      const ended = r.cancelled || r.state.phase === 'over';
+      if (ended && now() - r.lastMove > EXPIRE_MS + KEEP_AFTER_END_MS && presence(r).every((x) => !x)) { rooms.delete(id); store.remove(id); }
+    }
+  }
+  const timer = setInterval(() => {
+    wss.clients.forEach((c) => { const w = c as WebSocket & { alive?: boolean }; if (w.alive === false) { w.terminate(); return; } w.alive = false; w.ping(); });
+    sweep();
+  }, opts.sweepMs ?? 25000);
 
   return new Promise((resolve) => {
     server.listen(opts.port, opts.host ?? '0.0.0.0', () => {
       const port = (server.address() as { port: number }).port;
       resolve({
-        port, rooms,
+        port, rooms, sweepNow: sweep,
         close: () => new Promise<void>((done) => {
-          clearInterval(sweep);
+          clearInterval(timer);
           wss.clients.forEach((c) => c.terminate());
           wss.close(() => server.close(() => done()));
         }),

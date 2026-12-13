@@ -90,3 +90,5 @@ footer { text-align:center; }
   #hint { font-size:.75rem; margin:0 0 4px; min-height:2.8em; }
   button.btn { padding:6px 12px; font-size:.95rem; }
 }
+
+.fine { font-size:.85rem; opacity:.8; } .invite .fine { flex:1 1 100%; }
