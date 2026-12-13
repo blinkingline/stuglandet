@@ -1,7 +1,7 @@
-:root { --ink:#1c1a17; --paper:#fbf0dc; --o:#f08a24; --b:#3f86cf; }
+@import '../vendor/geebkit/theme.css';
+:root { --o:#f08a24; --b:#3f86cf; --accent:#3f86cf; }
 * { box-sizing: border-box; }
-html, body { margin:0; background:#e9d9b8; color:var(--ink);
-  font-family: "Chalkboard SE","Comic Neue","Comic Sans MS","Marker Felt",ui-rounded,system-ui,sans-serif; }
+html, body { min-height:100vh; }
 #app { max-width: 920px; margin: 0 auto; padding: 10px 10px 28px; display:flex; flex-direction:column; gap:10px; }
 /* portrait: #side dissolves so the order is scores, board, dice; landscape turns it into a sidebar */
 #side { display:contents; }
@@ -19,11 +19,6 @@ html, body { margin:0; background:#e9d9b8; color:var(--ink);
 #dice { width:100%; max-width:520px; display:block; margin:0 auto; height:auto; }
 #hint { min-height:1.5em; text-align:center; font-size:1rem; margin:2px 0 8px; }
 #actions { min-height:3.4rem; align-items:flex-start; display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
-.btn { font:inherit; font-weight:700; font-size:1.05rem; background:#ffd24a; color:var(--ink); border:3px solid var(--ink);
-  border-radius:12px; padding:9px 18px; box-shadow:0 4px 0 var(--ink); cursor:pointer; }
-.btn:active { transform:translateY(3px); box-shadow:0 1px 0 var(--ink); }
-.btn.alt { background:#fff; }
-.btn:disabled { opacity:.5; filter:grayscale(1); cursor:default; box-shadow:0 4px 0 #8a857c; }
 .hl { fill:rgba(255,255,255,.28); stroke:#fff; stroke-width:3.5; stroke-dasharray:9 7; cursor:pointer; animation:dash 1s linear infinite; }
 .hl-ink { fill:none; stroke:var(--ink); stroke-width:8; pointer-events:none; }
 .hl:hover { fill:rgba(255,255,255,.55); }
@@ -40,9 +35,9 @@ html, body { margin:0; background:#e9d9b8; color:var(--ink);
 #toast { position:fixed; left:50%; bottom:18px; transform:translate(-50%, 90px); background:var(--ink); color:#fff; padding:9px 16px; border-radius:10px;
   transition:transform .25s; z-index:5; max-width:90vw; }
 #toast.show { transform:translate(-50%,0); }
-#over { position:fixed; inset:0; background:rgba(28,26,23,.55); display:flex; align-items:center; justify-content:center; padding:14px; z-index:9; }
+#over { position:fixed; inset:0; background:rgba(38,51,43,.45); display:flex; align-items:center; justify-content:center; padding:14px; z-index:9; }
 #over[hidden], #breakdown[hidden] { display:none; }
-#breakdown { position:fixed; inset:0; background:rgba(28,26,23,.55); display:flex; align-items:center; justify-content:center; padding:14px; z-index:10; overflow:auto; }
+#breakdown { position:fixed; inset:0; background:rgba(38,51,43,.45); display:flex; align-items:center; justify-content:center; padding:14px; z-index:10; overflow:auto; }
 #breakdown .sub { margin:0; font-size:.85rem; opacity:.8; }
 .card { background:var(--paper); border:4px solid var(--ink); border-radius:16px; padding:16px 18px; max-width:520px; width:100%; box-shadow:0 8px 0 var(--ink); }
 .card h2 { margin:0 0 8px; }
@@ -59,7 +54,7 @@ html, body { margin:0; background:#e9d9b8; color:var(--ink);
 .invite input { flex:1 1 200px; min-width:0; font:inherit; padding:7px 9px; border:3px solid var(--ink); border-radius:10px; background:#fff; }
 .btn.small { font-size:.9rem; padding:5px 12px; }
 footer { text-align:center; }
-#menu { position:fixed; inset:0; background:#e9d9b8; display:flex; align-items:center; justify-content:center; padding:14px; z-index:12; overflow:auto; }
+#menu { position:fixed; inset:0; background:linear-gradient(#dcebef, var(--bg) 35%, #dde6c9); display:flex; align-items:center; justify-content:center; padding:14px; z-index:12; overflow:auto; }
 #menu .card { text-align:center; }
 #menu h1 { margin:0 0 4px; font-size:2.1rem; }
 #menu p { margin:6px 0 14px; opacity:.85; }
@@ -93,4 +88,3 @@ footer { text-align:center; }
 
 .fine { font-size:.85rem; opacity:.8; } .invite .fine { flex:1 1 100%; }
 
-a.btn { display:inline-block; text-decoration:none; text-align:center; }
