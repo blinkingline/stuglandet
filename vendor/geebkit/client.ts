@@ -26,6 +26,21 @@ export async function fetchMe(hub: string): Promise<HubUser | null> {
   } catch { return null; }
 }
 
+/** What the hub knows about a finished game, for logging it on BGG. */
+export interface PlayInfo { title: string; over: boolean; date: number; location: string; players: { name: string; bgg: string | null; you: boolean; won: boolean; score: number | null }[] }
+export async function fetchPlay(hub: string, game: string, room: string): Promise<PlayInfo | null> {
+  try {
+    const r = await fetch(`${hub.replace(/\/$/, '')}/api/play?game=${encodeURIComponent(game)}&room=${encodeURIComponent(room)}`, { credentials: 'include' });
+    return r.ok ? ((await r.json()) as PlayInfo) : null;
+  } catch { return null; }
+}
+/** A plain-text record of the play, ready to paste into BGG's comments. */
+export function playSummary(info: PlayInfo | null, fallback: string): string {
+  if (!info || !info.over) return fallback;
+  const who = (p: PlayInfo['players'][number]) => `${p.name}${p.bgg ? ` (BGG: ${p.bgg})` : ''}${p.score !== null ? `, ${p.score} points` : ''}${p.won ? ', WON' : ''}`;
+  return `${info.title}, played online. Location: ${info.location}.\n${info.players.map((p) => `- ${who(p)}`).join('\n')}`;
+}
+
 // ---- BoardGameGeek ----
 // BGG has no public API for writing plays, so logging stays in BGG's own form: we open it for the right game and put a short summary on the clipboard.
 export const bggLogUrl = (objectId: number) => `https://boardgamegeek.com/geekplay.php?action=new&objecttype=thing&objectid=${objectId}`;

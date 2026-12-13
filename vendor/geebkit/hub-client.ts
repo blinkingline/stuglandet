@@ -10,6 +10,7 @@ export interface GameEvent {
   lastMove: number;
   players: (GamePlayer | null)[]; // indexed by seat; null = guest or empty seat
   turns: number[];         // seats that need to act now (both during simultaneous phases); empty when nobody does
+  result?: { winners: number[]; scores?: number[] }; // once the game is over: winning seat(s) (both on a tie) and final scores by seat
 }
 
 /** Fire-and-forget sender. Failures are logged, never thrown: the hub being down must not affect play. */

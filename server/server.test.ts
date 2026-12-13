@@ -147,4 +147,20 @@ describe('server', () => {
     expect(events.at(-1)!.players[0]).toEqual({ sub: 'g:9', name: 'Cy' });
     back.ws.close(); await srv.close();
   });
+
+  it('reports the winners and scores to the hub when a signed-in game ends', async () => {
+    const SECRET = 'test-secret'; const events: GameEvent[] = [];
+    const srv = await startServer({ port: 0, host: '127.0.0.1', maxMsgPerSec: 1e9, dataDir: tmp(), geeb: { secret: SECRET, send: (e) => events.push(e) } });
+    const as = (sub: string, name: string) => ({ cookie: `${COOKIE}=${signSession(SECRET, { sub, name })}` });
+    const room = 'result12room';
+    const a = client(srv.port, room, undefined, as('g:1', 'Ann')); await a.open; await a.next((m) => m.t === 'welcome');
+    const b = client(srv.port, room, undefined, as('g:2', 'Bob')); await b.open; await b.next((m) => m.t === 'welcome');
+    const seats = [a, b]; let steps = 0;
+    while (srv.rooms.get(room)!.state.phase !== 'over' && steps++ < 4000) {
+      const st = srv.rooms.get(room)!.state; seats[st.current].send({ t: 'act', action: randomAction(st) }); await a.next((m) => m.t === 'update'); await b.next((m) => m.t === 'update');
+    }
+    const last = events.at(-1)!; const st = srv.rooms.get(room)!.state;
+    expect(last.status).toBe('over'); expect(last.result).toEqual({ winners: st.winners, scores: [st.scores![0].total, st.scores![1].total] });
+    a.ws.close(); b.ws.close(); await srv.close();
+  }, 30000);
 });

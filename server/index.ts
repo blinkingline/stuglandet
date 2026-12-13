@@ -63,7 +63,8 @@ export function startServer(opts: { geeb?: GeebOpts; port: number; dataDir: stri
   const meta = (r: Room): Meta => ({ lastMove: r.lastMove, cancelled: r.cancelled, expiresAt: r.lastMove + EXPIRE_MS });
   /** Tell the hub where this game stands so signed-in players see it in their game list and turn queue. */
   const reportTo = makeReporter(geeb, 'cabins', 'Cabin Country');
-  const report = (r: Room) => reportTo({ id: r.id, lastMove: r.lastMove, cancelled: r.cancelled, over: r.state.phase === 'over', seats: r.seats, turns: () => [r.state.current] });
+  const report = (r: Room) => reportTo({ id: r.id, lastMove: r.lastMove, cancelled: r.cancelled, over: r.state.phase === 'over', seats: r.seats, turns: () => [r.state.current],
+    result: () => ({ winners: r.state.winners ?? [], scores: r.state.scores ? [r.state.scores[0].total, r.state.scores[1].total] : undefined }) });
 
   const server = http.createServer(async (req, res) => {
     try {

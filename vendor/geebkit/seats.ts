@@ -36,7 +36,7 @@ export function bindAccount(seats: (SeatLike | null)[], seat: number, acct: Sess
   if (acct && seats[seat] && !seats[seat]!.user && !seats.some((x) => x?.user?.sub === acct.sub)) seats[seat]!.user = acct;
 }
 
-export interface ReportRoom { id: string; lastMove: number; cancelled: boolean; over: boolean; seats: ({ user: SessionUser | null } | null)[]; turns: () => number[] }
+export interface ReportRoom { id: string; lastMove: number; cancelled: boolean; over: boolean; seats: ({ user: SessionUser | null } | null)[]; turns: () => number[]; result?: () => { winners: number[]; scores?: number[] } }
 
 /** Returns a function that tells the hub where a room stands; a no-op when accounts are off or nobody in the room is signed in. */
 export function makeReporter(geeb: GeebOpts | undefined, game: string, title: string): (r: ReportRoom) => void {
@@ -45,7 +45,9 @@ export function makeReporter(geeb: GeebOpts | undefined, game: string, title: st
     if (!sendEvent || !r.seats.some((s) => s?.user)) return;
     const both = !!r.seats[0] && !!r.seats[1];
     const status = r.cancelled ? 'cancelled' : !both ? 'waiting' : r.over ? 'over' : 'active';
-    sendEvent({ game, room: r.id, title, url: `${geeb?.publicUrl ?? ''}/#/g/${r.id}`, status, lastMove: r.lastMove, turns: status === 'active' ? r.turns() : [],
+    let result: GameEvent['result']; // never let a bug in a game's result code break play
+    if (status === 'over' && r.result) { try { result = r.result(); } catch (e) { console.error('result failed:', (e as Error).message); } }
+    sendEvent({ game, room: r.id, title, url: `${geeb?.publicUrl ?? ''}/#/g/${r.id}`, status, lastMove: r.lastMove, turns: status === 'active' ? r.turns() : [], ...(result ? { result } : {}),
       players: r.seats.map((s) => (s?.user ? { sub: s.user.sub, name: s.user.name } : null)) });
   };
 }

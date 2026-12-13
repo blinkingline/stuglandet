@@ -5,7 +5,7 @@ import {
 import { aiAction } from './ai';
 import { Net, NetStatus, getToken, saveToken } from './net';
 import { EXPIRE_MS, Meta, S2C } from './protocol';
-import { NextInfo, bggButtonHtml, fetchNext, logOnBgg, parseRoomHash, seatLink, signInUrl } from '../vendor/geebkit/client';
+import { NextInfo, PlayInfo, bggButtonHtml, fetchNext, fetchPlay, logOnBgg, parseRoomHash, playSummary, seatLink, signInUrl } from '../vendor/geebkit/client';
 const BGG_ID = 406744; // boardgamegeek.com/boardgame/406744 (Stuglandet)
 import { C, PLAYER_COLORS, Pose, cabinSprite, svgDefs, tileArt } from './art';
 import { tileById } from './tiles';
@@ -47,6 +47,7 @@ const HUB = ((import.meta as unknown as { env?: Record<string, string> }).env?.V
 let account: { name: string } | null = null;
 let nextGame: NextInfo | null = null;
 let nextTimer = 0;
+let playInfo: PlayInfo | null = null; // the finished online game as the hub records it (players, BGG names, winner, location)
 const escHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 let rematchAsked = false, oppRematch = false;
 
@@ -312,7 +313,7 @@ const deviceLink = () => { const t = getToken(roomId); return t ? seatLink(locat
 function refreshNext() {
   if (!account || !HUB) { nextGame = null; return; }
   clearTimeout(nextTimer);
-  nextTimer = window.setTimeout(async () => { const n = await fetchNext(HUB, 'cabins', roomId); if (n) { nextGame = n; renderBanner(); } }, 700); // the hub hears about the move from the game server a moment after the client does
+  nextTimer = window.setTimeout(async () => { const n = await fetchNext(HUB, 'cabins', roomId); if (n) { nextGame = n; renderBanner(); } if (state.phase === 'over') playInfo = await fetchPlay(HUB, 'cabins', roomId); }, 700); // the hub hears about the move from the game server a moment after the client does
 }
 function renderBanner() {
   const el = $<HTMLElement>('banner');
@@ -464,7 +465,7 @@ function renderOver() {
   const on = (id: string, fn: () => void) => { const e = document.getElementById(id); if (e) e.onclick = fn; };
   on('o-look', () => { el.hidden = true; });
   on('o-bgg', async () => {
-    const copied = await logOnBgg(BGG_ID, `Played online at cabins.geeb.us. ${tie ? 'Tied' : w === mySeat ? 'I won' : 'I lost'}, ${state.scores![mySeat].total} to ${state.scores![1 - mySeat].total}.`);
+    const copied = await logOnBgg(BGG_ID, playSummary(playInfo, `Played online. Location: Gee's Game Hub. ${tie ? 'Tied' : w === mySeat ? 'I won' : 'I lost'}, ${state.scores![mySeat].total} to ${state.scores![1 - mySeat].total}.`));
     toast(copied ? 'Summary copied: paste it into the BGG comments' : 'Opened the BGG log form');
   });
   on('o-menu', () => leave());
@@ -524,7 +525,7 @@ function startAi() {
 
 function startOnline(room: string) {
   gen++; net?.close();
-  mode = 'online'; roomId = room; ready = false; everBoth = false; netStatus = 'connecting'; presence = [false, false]; joined = [false, false]; meta = null; account = null; nextGame = null;
+  mode = 'online'; roomId = room; ready = false; everBoth = false; netStatus = 'connecting'; presence = [false, false]; joined = [false, false]; meta = null; account = null; nextGame = null; playInfo = null;
   resetGame(newGame());
   $<HTMLElement>('menu').hidden = true;
   renderAll();
