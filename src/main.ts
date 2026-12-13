@@ -5,7 +5,8 @@ import {
 import { aiAction } from './ai';
 import { Net, NetStatus, getToken, saveToken } from './net';
 import { EXPIRE_MS, Meta, S2C } from './protocol';
-import { NextInfo, fetchNext, parseRoomHash, seatLink, signInUrl } from '../vendor/geebkit/client';
+import { NextInfo, bggButtonHtml, fetchNext, logOnBgg, parseRoomHash, seatLink, signInUrl } from '../vendor/geebkit/client';
+const BGG_ID = 406744; // Stuglandet on BoardGameGeek: unconfirmed id, verify before relying on it
 import { C, PLAYER_COLORS, Pose, cabinSprite, svgDefs, tileArt } from './art';
 import { tileById } from './tiles';
 
@@ -458,10 +459,14 @@ function renderOver() {
       : `<button class="btn" id="o-new">${oppRematch ? 'Rematch (friend is ready)' : 'Rematch'}</button>`)
     : '<button class="btn" id="o-new">Play again</button>';
   el.innerHTML = `<div class="card"><h2>${win}</h2>${breakdownTable(state.scores)}
-    <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap"><button class="btn alt" id="o-look">Look at board</button><button class="btn alt" id="o-menu">Menu</button>${again}</div></div>`;
+    <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap"><button class="btn alt" id="o-look">Look at board</button>${mode === 'online' ? bggButtonHtml(HUB, nextGame?.user) : ''}<button class="btn alt" id="o-menu">Menu</button>${again}</div></div>`;
   el.hidden = false;
   const on = (id: string, fn: () => void) => { const e = document.getElementById(id); if (e) e.onclick = fn; };
   on('o-look', () => { el.hidden = true; });
+  on('o-bgg', async () => {
+    const copied = await logOnBgg(BGG_ID, `Played online at cabins.geeb.us. ${tie ? 'Tied' : w === mySeat ? 'I won' : 'I lost'}, ${state.scores![mySeat].total} to ${state.scores![1 - mySeat].total}.`);
+    toast(copied ? 'Summary copied: paste it into the BGG comments' : 'Opened the BGG log form');
+  });
   on('o-menu', () => leave());
   on('o-new', () => {
     if (mode === 'ai') startAi();

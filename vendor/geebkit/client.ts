@@ -1,5 +1,6 @@
 // Browser-side helpers shared by the games: seat-transfer links, "sign in" link, and the "Next game" lookup. No dependencies.
-export interface NextInfo { count: number; next: { title: string; url: string; opponent: string } | null }
+export interface HubUser { name: string; bgg?: string | null }
+export interface NextInfo { user?: HubUser | null; count: number; next: { title: string; url: string; opponent: string } | null }
 
 export const ROOM_HASH = /^#\/g\/([a-z0-9]{8,24})(?:\/s\/([a-f0-9]{32}))?$/;
 /** `#/g/<room>` or `#/g/<room>/s/<seat token>` (a private link that moves your seat to this browser). */
@@ -15,4 +16,21 @@ export async function fetchNext(hub: string, game: string, room: string): Promis
     const r = await fetch(`${hub.replace(/\/$/, '')}/api/next?exclude=${encodeURIComponent(game + '|' + room)}`, { credentials: 'include' });
     return r.ok ? ((await r.json()) as NextInfo) : null;
   } catch { return null; }
+}
+
+// ---- BoardGameGeek ----
+// BGG has no public API for writing plays, so logging stays in BGG's own form: we open it for the right game and put a short summary on the clipboard.
+export const bggLogUrl = (objectId: number) => `https://boardgamegeek.com/geekplay.php?action=new&objecttype=thing&objectid=${objectId}`;
+export const bggProfileUrl = (username: string) => `https://boardgamegeek.com/user/${encodeURIComponent(username)}`;
+/** Opens BGG's "log a play" form for a game in a new tab and copies `summary` (to paste into the comments). Call from a click handler. Resolves true if the copy worked. */
+export async function logOnBgg(objectId: number, summary: string): Promise<boolean> {
+  const copy = navigator.clipboard?.writeText(summary); // start both inside the click, so neither is blocked
+  window.open(bggLogUrl(objectId), '_blank', 'noopener');
+  try { await copy; return !!copy; } catch { return false; }
+}
+/** The "Log on BGG" control for a finished game: a button when the player has set a BGG username, otherwise a hint pointing at their profile. */
+export function bggButtonHtml(hub: string, user: HubUser | null | undefined): string {
+  if (!user) return '';
+  return user.bgg ? '<button class="btn alt" id="o-bgg">Log on BGG</button>'
+    : hub ? `<a class="btn alt" id="o-bgg-setup" href="${hub.replace(/\/$/, '')}/#profile" target="_blank" rel="noopener">Set your BGG name to log plays</a>` : '';
 }
