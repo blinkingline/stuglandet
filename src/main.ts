@@ -460,7 +460,7 @@ function renderOver() {
       : `<button class="btn" id="o-new">${oppRematch ? 'Rematch (friend is ready)' : 'Rematch'}</button>`)
     : '<button class="btn" id="o-new">Play again</button>';
   el.innerHTML = `<div class="card"><h2>${win}</h2>${breakdownTable(state.scores)}
-    <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap"><button class="btn alt" id="o-look">Look at board</button>${mode === 'online' ? bggButtonHtml(HUB, nextGame?.user, playInfo?.logged) : ''}<button class="btn alt" id="o-menu">Menu</button>${again}</div></div>`;
+    <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap"><button class="btn alt" id="o-look">Look at board</button>${mode === 'online' ? bggButtonHtml(HUB, nextGame?.user, playInfo?.logged) : ''}<button class="btn alt" id="o-menu">Menu</button><a class="btn alt" href="https://games.geeb.us">← Back to Games Hub</a>${again}</div></div>`;
   el.hidden = false;
   const on = (id: string, fn: () => void) => { const e = document.getElementById(id); if (e) e.onclick = fn; };
   on('o-look', () => { el.hidden = true; });

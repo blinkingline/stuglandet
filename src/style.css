@@ -19,11 +19,11 @@ html, body { margin:0; background:#e9d9b8; color:var(--ink);
 #dice { width:100%; max-width:520px; display:block; margin:0 auto; height:auto; }
 #hint { min-height:1.5em; text-align:center; font-size:1rem; margin:2px 0 8px; }
 #actions { min-height:3.4rem; align-items:flex-start; display:flex; gap:10px; justify-content:center; flex-wrap:wrap; }
-button.btn { font:inherit; font-weight:700; font-size:1.05rem; background:#ffd24a; color:var(--ink); border:3px solid var(--ink);
+.btn { font:inherit; font-weight:700; font-size:1.05rem; background:#ffd24a; color:var(--ink); border:3px solid var(--ink);
   border-radius:12px; padding:9px 18px; box-shadow:0 4px 0 var(--ink); cursor:pointer; }
-button.btn:active { transform:translateY(3px); box-shadow:0 1px 0 var(--ink); }
-button.btn.alt { background:#fff; }
-button.btn:disabled { opacity:.5; filter:grayscale(1); cursor:default; box-shadow:0 4px 0 #8a857c; }
+.btn:active { transform:translateY(3px); box-shadow:0 1px 0 var(--ink); }
+.btn.alt { background:#fff; }
+.btn:disabled { opacity:.5; filter:grayscale(1); cursor:default; box-shadow:0 4px 0 #8a857c; }
 .hl { fill:rgba(255,255,255,.28); stroke:#fff; stroke-width:3.5; stroke-dasharray:9 7; cursor:pointer; animation:dash 1s linear infinite; }
 .hl-ink { fill:none; stroke:var(--ink); stroke-width:8; pointer-events:none; }
 .hl:hover { fill:rgba(255,255,255,.55); }
@@ -57,7 +57,7 @@ button.btn:disabled { opacity:.5; filter:grayscale(1); cursor:default; box-shado
 .invite { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
 .invite b { flex:1 1 100%; }
 .invite input { flex:1 1 200px; min-width:0; font:inherit; padding:7px 9px; border:3px solid var(--ink); border-radius:10px; background:#fff; }
-button.btn.small { font-size:.9rem; padding:5px 12px; }
+.btn.small { font-size:.9rem; padding:5px 12px; }
 footer { text-align:center; }
 #menu { position:fixed; inset:0; background:#e9d9b8; display:flex; align-items:center; justify-content:center; padding:14px; z-index:12; overflow:auto; }
 #menu .card { text-align:center; }
@@ -88,7 +88,9 @@ footer { text-align:center; }
   #actions { min-height:4.6rem; }
   #dice { max-height:64px; }
   #hint { font-size:.75rem; margin:0 0 4px; min-height:2.8em; }
-  button.btn { padding:6px 12px; font-size:.95rem; }
+  .btn { padding:6px 12px; font-size:.95rem; }
 }
 
 .fine { font-size:.85rem; opacity:.8; } .invite .fine { flex:1 1 100%; }
+
+a.btn { display:inline-block; text-decoration:none; text-align:center; }
