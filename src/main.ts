@@ -5,7 +5,7 @@ import {
 import { aiAction } from './ai';
 import { Net, NetStatus, getToken, saveToken } from './net';
 import { EXPIRE_MS, Meta, S2C } from './protocol';
-import { NextInfo, PlayInfo, bggButtonHtml, fetchNext, fetchPlay, logOnBgg, parseRoomHash, playSummary, seatLink, signInUrl } from '../vendor/geebkit/client';
+import { NextInfo, PlayInfo, bggButtonHtml, fetchNext, fetchPlay, logOnBgg, parseRoomHash, playSummary, seatLink, signInUrl, watchLogged } from '../vendor/geebkit/client';
 const BGG_ID = 406744; // boardgamegeek.com/boardgame/406744 (Stuglandet)
 import { C, PLAYER_COLORS, Pose, cabinSprite, svgDefs, tileArt } from './art';
 import { tileById } from './tiles';
@@ -313,7 +313,7 @@ const deviceLink = () => { const t = getToken(roomId); return t ? seatLink(locat
 function refreshNext() {
   if (!account || !HUB) { nextGame = null; return; }
   clearTimeout(nextTimer);
-  nextTimer = window.setTimeout(async () => { const n = await fetchNext(HUB, 'cabins', roomId); if (n) { nextGame = n; renderBanner(); } if (state.phase === 'over') playInfo = await fetchPlay(HUB, 'cabins', roomId); }, 700); // the hub hears about the move from the game server a moment after the client does
+  nextTimer = window.setTimeout(async () => { const n = await fetchNext(HUB, 'cabins', roomId); if (n) { nextGame = n; renderBanner(); } if (state.phase === 'over') { playInfo = await fetchPlay(HUB, 'cabins', roomId); if (playInfo?.logged) renderOver(); } }, 700); // the hub hears about the move from the game server a moment after the client does
 }
 function renderBanner() {
   const el = $<HTMLElement>('banner');
@@ -460,13 +460,14 @@ function renderOver() {
       : `<button class="btn" id="o-new">${oppRematch ? 'Rematch (friend is ready)' : 'Rematch'}</button>`)
     : '<button class="btn" id="o-new">Play again</button>';
   el.innerHTML = `<div class="card"><h2>${win}</h2>${breakdownTable(state.scores)}
-    <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap"><button class="btn alt" id="o-look">Look at board</button>${mode === 'online' ? bggButtonHtml(HUB, nextGame?.user) : ''}<button class="btn alt" id="o-menu">Menu</button>${again}</div></div>`;
+    <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap"><button class="btn alt" id="o-look">Look at board</button>${mode === 'online' ? bggButtonHtml(HUB, nextGame?.user, playInfo?.logged) : ''}<button class="btn alt" id="o-menu">Menu</button>${again}</div></div>`;
   el.hidden = false;
   const on = (id: string, fn: () => void) => { const e = document.getElementById(id); if (e) e.onclick = fn; };
   on('o-look', () => { el.hidden = true; });
   on('o-bgg', async () => {
     const copied = await logOnBgg(BGG_ID, playSummary(playInfo, `Played online. Location: Gee's Game Hub. ${tie ? 'Tied' : w === mySeat ? 'I won' : 'I lost'}, ${state.scores![mySeat].total} to ${state.scores![1 - mySeat].total}.`));
     toast(copied ? 'Summary copied: paste it into the BGG comments' : 'Opened the BGG log form');
+    watchLogged(HUB, 'cabins', roomId, (i) => { playInfo = i; renderOver(); });
   });
   on('o-menu', () => leave());
   on('o-new', () => {
