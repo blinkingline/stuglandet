@@ -6,7 +6,7 @@ import { aiAction } from './ai';
 import { Net, NetStatus, getToken, saveToken } from './net';
 import { EXPIRE_MS, Meta, S2C } from './protocol';
 import { NextInfo, bggButtonHtml, fetchNext, logOnBgg, parseRoomHash, seatLink, signInUrl } from '../vendor/geebkit/client';
-const BGG_ID = 406744; // Stuglandet on BoardGameGeek: unconfirmed id, verify before relying on it
+const BGG_ID = 406744; // boardgamegeek.com/boardgame/406744 (Stuglandet)
 import { C, PLAYER_COLORS, Pose, cabinSprite, svgDefs, tileArt } from './art';
 import { tileById } from './tiles';
 
