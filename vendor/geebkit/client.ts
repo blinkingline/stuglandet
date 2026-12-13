@@ -18,6 +18,14 @@ export async function fetchNext(hub: string, game: string, room: string): Promis
   } catch { return null; }
 }
 
+/** Who is signed in on the hub (shared cookie), for games that do not hold an online room, e.g. solo play. Null when signed out or the hub is unreachable. */
+export async function fetchMe(hub: string): Promise<HubUser | null> {
+  try {
+    const r = await fetch(`${hub.replace(/\/$/, '')}/api/me`, { credentials: 'include' });
+    return r.ok ? ((await r.json()) as { user: HubUser | null }).user : null;
+  } catch { return null; }
+}
+
 // ---- BoardGameGeek ----
 // BGG has no public API for writing plays, so logging stays in BGG's own form: we open it for the right game and put a short summary on the clipboard.
 export const bggLogUrl = (objectId: number) => `https://boardgamegeek.com/geekplay.php?action=new&objecttype=thing&objectid=${objectId}`;
