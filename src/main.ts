@@ -5,7 +5,7 @@ import {
 import { aiAction } from './ai';
 import { Net, NetStatus, getToken, saveToken } from './net';
 import { EXPIRE_MS, Meta, S2C } from './protocol';
-import { NextInfo, PlayInfo, bggButtonHtml, fetchNext, fetchPlay, logOnBgg, parseRoomHash, playSummary, seatLink, signInUrl, watchLogged } from '../vendor/geebkit/client';
+import { NextInfo, PlayInfo, bggButtonHtml, fetchNext, fetchPlay, logPlayOnBgg, parseRoomHash, playSummary, seatLink, signInUrl, watchLogged } from '../vendor/geebkit/client';
 const BGG_ID = 406744; // boardgamegeek.com/boardgame/406744 (Stuglandet)
 import { C, PLAYER_COLORS, Pose, cabinSprite, svgDefs, tileArt } from './art';
 import { tileById } from './tiles';
@@ -465,9 +465,9 @@ function renderOver() {
   const on = (id: string, fn: () => void) => { const e = document.getElementById(id); if (e) e.onclick = fn; };
   on('o-look', () => { el.hidden = true; });
   on('o-bgg', async () => {
-    const copied = await logOnBgg(BGG_ID, playSummary(playInfo, `Played online. Location: Gee's Game Hub. ${tie ? 'Tied' : w === mySeat ? 'I won' : 'I lost'}, ${state.scores![mySeat].total} to ${state.scores![1 - mySeat].total}.`));
-    toast(copied ? 'Summary copied: paste it into the BGG comments' : 'Opened the BGG log form');
-    watchLogged(HUB, 'cabins', roomId, (i) => { playInfo = i; renderOver(); });
+    const r = await logPlayOnBgg(HUB, nextGame?.user, 'cabins', roomId, BGG_ID, playSummary(playInfo, `Played online. Location: Gee's Game Hub. ${tie ? 'Tied' : w === mySeat ? 'I won' : 'I lost'}, ${state.scores![mySeat].total} to ${state.scores![1 - mySeat].total}.`));
+    toast(r.message);
+    if (r.logged) { if (playInfo) playInfo.logged = true; renderOver(); } else watchLogged(HUB, 'cabins', roomId, (i) => { playInfo = i; renderOver(); });
   });
   on('o-menu', () => leave());
   on('o-new', () => {
